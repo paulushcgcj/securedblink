@@ -46,6 +46,7 @@ dependencies = [
     "psycopg[binary]>=3.2",  # PostgreSQL, psycopg3 replaces psycopg2-binary
     "keyring>=24.0",         # Secure credential storage
     "structlog>=24.0",       # Structured logging (stderr)
+    "sqlparse>=0.6",
 ]
 
 [project.optional-dependencies]
@@ -132,7 +133,7 @@ strict = true
 python_version = "3.12"
 
 [[tool.mypy.overrides]]
-module = ["yaml", "keyring.*"]
+module = ["yaml", "keyring.*", "sqlparse", "sqlparse.*"]
 ignore_missing_imports = true
 
 [tool.hatch.build.targets.wheel]
