@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.12.1] - 2026-12-17
+
+### Fixed
+- **Security**: Upgraded transitive `certifi` (2026.6.17 -> 2026.11.20) in the lockfile,
+  resolving CVE-2026-144304 (critical) — the bundled emSign root CAs whose intermediate
+  CA keys were compromised are no longer trusted by pinned installs and release binaries (#41, #42)
+- **Security**: Upgraded transitive `setuptools` (84.0.0 -> 84.2.1) used by the PyInstaller
+  release tooling, resolving GHSA-xmj3-9gf7-h52w (Windows path escape) (#41, #42)
+- CI workflows now declare least-privilege `permissions: contents: read`, closing both
+  `actions/missing-workflow-permissions` code-scanning findings (#43, #44)
+
 ## [v0.12.0] - 2026-12-17
 
 ### Added
