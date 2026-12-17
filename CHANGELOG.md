@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **File-based SQL input**: `query`, `preview_mutation`, and `execute_mutation` accept
+  `sql_file` (a UTF-8 path) instead of pasting huge migration scripts inline — exactly
+  one of `sql`/`sql_file` per call. File contents pass the identical classification and
+  confirmation gates (#35, #37)
+- **Multi-statement scripts** execute sequentially in a single transaction; any failure
+  rolls the whole script back and reports the failing statement index. The bound token
+  re-verifies the file's content at execution, so post-preview edits are rejected (#37)
+- **Full-result `.sql` export**: `query(..., output_file=...)` streams the uncapped
+  result set as INSERT statements (server-side cursor, escaped generic SQL literals,
+  header with source connection); target table derived from the final statement's FROM
+  or passed via `insert_table`. Console keeps the capped preview plus the written path (#38)
+
+### Fixed
+- Statement classification is now per-statement with the strictest kind winning for
+  multi-statement input (plus a whole-script keyword scan), closing the pre-existing
+  hole where `SELECT 1; DROP TABLE t` classified as safe (#36)
+- README corrected: the confirmation token binds the exact SQL text, not a SHA-256 hash (#39)
+
 ## [v0.11.0] - 2026-10-13
 
 ### Changed
