@@ -24,6 +24,7 @@
 - [What it protects](#what-it-protects)
 - [Supported databases](#supported-databases)
 - [Tools](#tools)
+- [Large scripts and bulk export](#large-scripts-and-bulk-export)
 - [Credential vault](#credential-vault)
 - [Configuration](#configuration)
 - [Source checkout](#source-checkout)
@@ -61,7 +62,7 @@ Stack: **Python 3.12+**, **SQLAlchemy 2.0**, **MCP 1.x**, **structlog**, **keyri
 5. securedblink executes, consumes the token, returns the result
 ```
 
-The token binds the **exact SQL string and connection name** (SHA-256), expires after **5 minutes**, and is **single-use**. A mismatched connection, altered SQL, expired token, or replay is rejected — even if the agent tries.
+The token binds the **exact SQL string and connection name**, expires after **5 minutes**, and is **single-use**. A mismatched connection, altered SQL, expired token, or replay is rejected — even if the agent tries. For file-based scripts the bound text is re-read and compared at execution time, so editing the file after preview invalidates the run.
 
 **Vault lane — isolated.** Aliases registered with `securedblink register` or `register-from-path` are stored in the OS credential manager (macOS Keychain, Linux Secret Service, Windows Credential Manager). The agent sees only the alias; values are redacted from logs and tool output.
 
@@ -206,13 +207,54 @@ Any SQLAlchemy-compatible dialect works once its driver is installed. PostgreSQL
 | `list_connections` | List environment and vault connections |
 | `list_tables` | List tables and views |
 | `describe_table` | Show columns, keys, foreign keys, and indexes |
-| `query` | Execute read-only SQL |
-| `preview_mutation` | Preview a write and issue an approval token |
-| `execute_mutation` | Execute an approved write |
+| `query` | Execute read-only SQL (inline `sql` or `sql_file`; optional full-result `.sql` export via `output_file`) |
+| `preview_mutation` | Preview a write and issue an approval token (inline `sql` or `sql_file`) |
+| `execute_mutation` | Execute an approved write or script (same source as previewed; one transaction) |
 | `vault_register_connection` | Store a connection in the credential vault |
 | `vault_register_from_path` | Import a connection from `.env`, `.properties`, or YAML |
 | `vault_list` | List vault aliases and metadata |
 | `vault_revoke` | Remove a vault alias |
+
+---
+
+## Large scripts and bulk export
+
+Agents should not paste megabyte-scale migration files into tool-call text — large
+inline payloads break transport, and every re-paste risks whitespace drift that
+invalidates the confirmation token. Pass the script by path instead.
+
+**File input.** `query`, `preview_mutation`, and `execute_mutation` each accept an
+optional `sql_file` (UTF-8 path) in place of inline `sql` — exactly one of the two
+per call. Contents of a file are handled exactly as if the agent had supplied them
+inline: multi-statement scripts are split, classified per statement with the
+strictest kind winning, and a script containing any write takes the gated
+preview/confirm lane regardless of what its first statement is. A file passed to
+`execute_mutation` is re-read and must still match the previewed text.
+
+**One transaction.** A confirmed multi-statement script executes sequentially inside
+a single transaction. Any failing statement rolls the whole script back and the
+response names the failing position (for example, `Failed at statement 2 of 3`).
+
+**Bulk export.** `query` also accepts `output_file`:
+
+```text
+query(connection_name, sql_file="dump.sql", output_file="/abs/path/out.sql")
+```
+
+The full, uncapped result set is streamed to the file as `INSERT` statements
+(server-side cursor; values rendered as generic SQL literals — `NULL`, `''`-escaped
+strings, ISO-quoted datetimes). The console response still shows the capped preview,
+the total row count, and the written path. The target table is derived from the
+final statement's `FROM` clause; pass `insert_table` when it cannot be derived.
+Existing files are overwritten silently and parent directories are created; a
+mid-write failure removes the partial file.
+
+**Security posture of file paths.** Unlike `vault_register_from_path`, which keeps
+its `SECUREDBLINK_ALLOWED_ROOTS` allow-list, the `sql_file` and `output_file`
+parameters run with the MCP server process's own filesystem privileges **by
+design**: the local MCP client is already a trusted peer that could read or write
+those paths directly. What file input does *not* bypass is any SQL gating —
+classification, preview, tokens, and human confirmation behave identically.
 
 ---
 
