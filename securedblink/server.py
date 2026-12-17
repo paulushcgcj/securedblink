@@ -4,9 +4,12 @@ Tools:
   list_connections         list configured DB connections
   list_tables              list tables/views in a connection
   describe_table           describe columns, PKs, FKs, indexes
-  query                    execute read-only SQL (SELECT etc.)
-  preview_mutation         preview a write/destructive query, get confirmation token
-  execute_mutation         execute after user confirms (requires token)
+  query                    execute read-only SQL (inline or sql_file; optional
+                           full-result .sql export via output_file)
+  preview_mutation         preview a write/destructive query (inline or
+                           sql_file), get confirmation token
+  execute_mutation         execute after user confirms (requires token; runs
+                           the whole script in one transaction)
   vault_register_connection register a connection with credentials in the vault
   vault_register_from_path register a connection from a config file in the vault
   vault_update_connection   update specific fields of an existing vault connection
@@ -24,8 +27,9 @@ from mcp.server.fastmcp.server import Settings as _FastMCPServerSettings
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import text
 
-from securedblink.classifier import classify
+from securedblink.classifier import classify, classify_script, split_statements
 from securedblink.connections import ConnectionManager
+from securedblink.export import SqlFileWriter, derive_insert_table
 from securedblink.log import get_logger
 from securedblink.vault import (
     get_resolver,
@@ -68,8 +72,18 @@ You have access to one or more databases via securedblink.
    - Only call `execute_mutation` after the user says **yes**.
    - Never pass `confirmed=true` or call `execute_mutation` without explicit user approval.
 
-3. Use `list_connections` when the user doesn't specify a connection.
-4. Use `list_tables` + `describe_table` to explore schema before writing queries.
+3. **Large SQL payloads**: pass them as `sql_file` (a path to a .sql file) instead of
+   inline `sql` — exactly one of the two per call. File contents go through the same
+   classification and confirmation gates as inline SQL. Multi-statement scripts run in
+   one transaction on execute; any failure rolls back everything.
+
+4. **Bulk extraction**: `query` with `output_file=<absolute path>` writes the full
+   uncapped result set as INSERT statements; existing files are overwritten. The
+   console response still shows the capped preview plus the row count and written
+   path. Pass `insert_table` when the target table cannot be derived from the query.
+
+5. Use `list_connections` when the user doesn't specify a connection.
+6. Use `list_tables` + `describe_table` to explore schema before writing queries.
 """,
 )
 
@@ -96,9 +110,12 @@ class _PendingToken(NamedTuple):
     connection: str
     sql: str
     expires_at: float
+    source_file: str = ""
 
 
 _TOKEN_TTL = 300  # seconds
+_PREVIEW_ECHO_LIMIT = 4_000  # chars; beyond this the echoed SQL is truncated
+_EXPORT_BATCH = 1000  # rows per fetchmany batch when streaming exports
 _tokens: dict[str, _PendingToken] = {}
 
 
@@ -124,6 +141,69 @@ def _purge_tokens() -> None:
     expired = [k for k, v in _tokens.items() if v.expires_at < now]
     for k in expired:
         del _tokens[k]
+
+
+class _ResolvedSql(NamedTuple):
+    text: str
+    kind: str
+    statements: list[str]
+    source_file: str
+
+
+_ONE_SOURCE_ERROR = (
+    "Provide exactly one of `sql` (inline text) or `sql_file` (path to a "
+    ".sql file) — not both, and not neither."
+)
+
+
+def _resolve_sql(sql: str, sql_file: str) -> tuple[_ResolvedSql | None, str | None]:
+    """Load SQL from inline text or a file, then classify the whole script.
+
+    Returns (resolved, None) on success or (None, error_message) on failure.
+    Loaded file content is treated exactly like inline SQL: every
+    classification gate applies identically.
+    """
+    if bool(sql.strip()) == bool(sql_file.strip()):
+        return None, _ONE_SOURCE_ERROR
+
+    text = sql
+    origin = ""
+    if sql_file.strip():
+        path = os.path.abspath(os.path.expanduser(os.path.expandvars(sql_file)))
+        if not os.path.isfile(path):
+            return None, f"SQL file not found: {path}"
+        try:
+            with open(path, encoding="utf-8") as fh:
+                text = fh.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            return None, f"Could not read SQL file {path}: {exc}"
+        origin = path
+
+    try:
+        kind, statements = classify_script(text)
+    except ValueError as exc:
+        return None, str(exc)
+    return (
+        _ResolvedSql(text=text, kind=kind, statements=statements, source_file=origin),
+        None,
+    )
+
+
+def _echo_sql(text: str, source_file: str) -> str:
+    """Markdown SQL block for previews; truncated for very large scripts."""
+    stripped = text.strip()
+    if len(stripped) <= _PREVIEW_ECHO_LIMIT:
+        return f"```sql\n{stripped}\n```"
+    stmts = split_statements(stripped)
+    kinds = ", ".join(classify(s).upper() for s in stmts)
+    origin = f"\n> Full text: open the file `{source_file}`" if source_file else ""
+    return (
+        f"```sql\n{stripped[:1000]}\n\n"
+        f"-- … truncated {len(stripped) - 2_000:,} characters …\n"
+        f"{stripped[-1000:]}\n```\n\n"
+        f"**Statements:** {len(stmts)} ({kinds}){origin}\n"
+        "_The confirmation token binds the complete SQL text, not this excerpt._"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -666,12 +746,33 @@ def describe_table(connection_name: str, table_name: str) -> str:
 
 
 @mcp.tool()
-def query(connection_name: str, sql: str) -> str:
-    """Execute a read-only SQL query on the specified connection."""
-    kind = classify(sql)
-    if kind != "safe":
+def query(
+    connection_name: str,
+    sql: str = "",
+    sql_file: str = "",
+    output_file: str = "",
+    insert_table: str = "",
+) -> str:
+    """Execute a read-only SQL query on the specified connection.
+
+    Args:
+        connection_name: Registered connection name.
+        sql: Inline SQL text. Provide exactly one of ``sql`` / ``sql_file``.
+        sql_file: Path to a UTF-8 .sql file; contents are gated exactly like
+            inline SQL (every statement must classify read-only).
+        output_file: Optional path. Writes the FULL uncapped result set of the
+            final statement as INSERT statements (overwrites silently, creates
+            parent dirs). Console still shows the capped preview.
+        insert_table: Target table for exported INSERTs when it cannot be
+            derived from the query's FROM clause.
+    """
+    src, err = _resolve_sql(sql, sql_file)
+    if err or src is None:
+        return err or _ONE_SOURCE_ERROR
+    if src.kind != "safe":
         return (
-            f"Query classified as **{kind}** -- blocked in `query`.\n\n"
+            f"Query classified as **{src.kind}** -- blocked in `query`"
+            f" ({len(src.statements)} statement(s) scanned).\n\n"
             "Write operations require user confirmation:\n"
             "1. Call `preview_mutation` to get a preview + token\n"
             "2. Show preview to user, ask for confirmation\n"
@@ -679,68 +780,159 @@ def query(connection_name: str, sql: str) -> str:
         )
 
     engine = _db.engine(connection_name)
-    with engine.connect() as conn:
-        result = conn.execute(text(sql))
-        rows = result.fetchmany(_MAX_ROWS + 1)
-        cols = list(result.keys())
+    exporting = bool(output_file.strip())
+    writer = SqlFileWriter(output_file) if exporting else None
+    truncated = False
+    skipped_sets = 0
 
-    truncated = len(rows) > _MAX_ROWS
-    rows = rows[:_MAX_ROWS]
+    try:
+        with engine.connect() as raw_conn:
+            conn = (
+                raw_conn.execution_options(stream_results=True)
+                if exporting
+                else raw_conn
+            )
+            cols: list[str] = []
+            rows: list[tuple[Any, ...]] = []
+            total = 0
+            last_index = len(src.statements) - 1
+            for i, stmt in enumerate(src.statements):
+                result = conn.execute(text(stmt))
+                stmt_cols = list(result.keys())
+                if i != last_index:
+                    if stmt_cols:
+                        skipped_sets += 1
+                        cols, rows = stmt_cols, [tuple(r) for r in result.fetchall()]
+                        total = len(rows)
+                    continue
+                # The final statement drives the console and (optionally) export.
+                if exporting:
+                    if not stmt_cols:
+                        return (
+                            "Final statement returned no result set to export; "
+                            "no file was written."
+                        )
+                    table = insert_table.strip() or derive_insert_table(stmt)
+                    if not table:
+                        return (
+                            "Could not derive the INSERT target table from the "
+                            "final statement. Pass `insert_table` explicitly."
+                        )
+                    assert writer is not None  # noqa: S101 - exporting implies writer
+                    writer.open(connection_name, stmt)
+                    cols = stmt_cols
+                    while True:
+                        batch = [tuple(r) for r in result.fetchmany(_EXPORT_BATCH)]
+                        if not batch:
+                            break
+                        writer.add_rows(table, cols, batch)
+                        if len(rows) < _MAX_ROWS:
+                            rows.extend(batch[: _MAX_ROWS - len(rows)])
+                        total += len(batch)
+                elif stmt_cols:
+                    cols = stmt_cols
+                    fetched = [tuple(r) for r in result.fetchmany(_MAX_ROWS + 1)]
+                    truncated = len(fetched) > _MAX_ROWS
+                    rows = fetched[:_MAX_ROWS]
+                    total = _MAX_ROWS + 1 if truncated else len(rows)
+    except Exception:
+        if writer is not None:
+            writer.abort()
+        raise
+    finally:
+        if writer is not None:
+            writer.close()
+
+    if exporting and writer is not None:
+        if total == 0:
+            return f"Query returned 0 rows. Empty export file written to {writer.path}."
+        out = _fmt_table(cols, rows)
+        out += f"\n\nConsole preview: first {len(rows):,} of {total:,} row(s)."
+        out += f"\nFull {total:,} row(s) exported to {writer.path}"
+        return out
 
     if not rows:
         return "Query returned 0 rows."
 
-    out = _fmt_table(cols, [tuple(row) for row in rows])
+    out = _fmt_table(cols, rows)
     if truncated:
         out += f"\n\nResults capped at {_MAX_ROWS} rows. Add `LIMIT` to your query."
     else:
-        out += f"\n\n{len(rows)} row(s) returned."
+        out += f"\n\n{total} row(s) returned."
+    if skipped_sets:
+        out += (
+            f"\n({skipped_sets} earlier statement(s) also returned rows; "
+            "showing the final statement's result.)"
+        )
     return out
 
 
 @mcp.tool()
-def preview_mutation(connection_name: str, sql: str) -> str:
-    """Preview a write or destructive SQL statement and get a one-time confirmation token."""
-    kind = classify(sql)
-    if kind == "safe":
+def preview_mutation(connection_name: str, sql: str = "", sql_file: str = "") -> str:
+    """Preview a write or destructive SQL script and get a one-time confirmation token.
+
+    Provide exactly one of `sql` (inline) / `sql_file` (path to a .sql file).
+    File contents go through the same classification and token binding as
+    inline SQL. Very large scripts are truncated in the preview echo — open
+    the file itself before asking the user to confirm.
+    """
+    src, err = _resolve_sql(sql, sql_file)
+    if err or src is None:
+        return err or _ONE_SOURCE_ERROR
+    if src.kind == "safe":
         return "This query is safe (read-only). Use `query` instead."
 
     _purge_tokens()
     token = secrets.token_urlsafe(16)
     _tokens[token] = _PendingToken(
         connection=connection_name.lower(),
-        sql=sql.strip(),
+        sql=src.text.strip(),
         expires_at=time.time() + _TOKEN_TTL,
+        source_file=src.source_file,
     )
 
     badge = {
         "mutation": "DATA MODIFICATION",
         "destructive": "DESTRUCTIVE -- POTENTIAL DATA LOSS",
         "unknown": "UNCLASSIFIED QUERY (treated as mutation)",
-    }.get(kind, "UNKNOWN")
+    }.get(src.kind, "UNKNOWN")
 
+    script_note = (
+        f"**Statements:** {len(src.statements)} (executed in one transaction)\n"
+        if len(src.statements) > 1
+        else ""
+    )
     return f"""**{badge}**
 
 **Connection:** `{connection_name}`
-**Query type:** {kind.upper()}
-
-```sql
-{sql.strip()}
-```
+**Query type:** {src.kind.upper()}
+{script_note}
+{_echo_sql(src.text, src.source_file)}
 
 **Confirmation token:** `{token}`
 *(expires in 5 minutes, single-use)*
 
 ---
 **YOU MUST show the above to the user and ask:**
-> "Do you confirm running this {kind} query on `{connection_name}`?"
+> "Do you confirm running this {src.kind} query on `{connection_name}`?"
 
 Only call `execute_mutation` after the user explicitly answers **yes**."""
 
 
 @mcp.tool()
-def execute_mutation(connection_name: str, sql: str, confirmation_token: str) -> str:
-    """Execute a confirmed write or destructive SQL statement."""
+def execute_mutation(
+    connection_name: str,
+    sql: str = "",
+    confirmation_token: str = "",
+    sql_file: str = "",
+) -> str:
+    """Execute a confirmed write or destructive SQL statement or script.
+
+    Pass the same source used in `preview_mutation` — the inline `sql` text or
+    the `sql_file` path (re-read and must still match the previewed text).
+    All statements run sequentially in ONE transaction; any failure rolls
+    back the whole script.
+    """
     _purge_tokens()
 
     if confirmation_token not in _tokens:
@@ -761,22 +953,61 @@ def execute_mutation(connection_name: str, sql: str, confirmation_token: str) ->
             f"not `{connection_name}`. Call `preview_mutation` again."
         )
 
-    if pending.sql != sql.strip():
-        return (
-            "SQL does not match what was previewed.\n"
-            "Call `preview_mutation` again with the exact SQL you intend to run."
-        )
+    if sql_file.strip():
+        path = os.path.abspath(os.path.expanduser(os.path.expandvars(sql_file)))
+        try:
+            with open(path, encoding="utf-8") as fh:
+                current = fh.read()
+        except (OSError, UnicodeDecodeError) as exc:
+            return f"Could not read SQL file {path}: {exc}"
+        if current.strip() != pending.sql:
+            return (
+                "SQL file has changed since it was previewed.\n"
+                "Call `preview_mutation` again with the file and ask the user "
+                "to re-confirm."
+            )
+    elif sql.strip():
+        if pending.sql != sql.strip():
+            return (
+                "SQL does not match what was previewed.\n"
+                "Call `preview_mutation` again with the exact SQL you intend "
+                "to run."
+            )
+    else:
+        return _ONE_SOURCE_ERROR
 
     del _tokens[confirmation_token]
 
+    statements = split_statements(pending.sql)
     engine = _db.engine(connection_name)
-    with engine.begin() as conn:
-        result = conn.execute(text(sql))
-        affected = result.rowcount
+    total_affected = 0
+    last_rowcount = -1
+    failed_at = 0
+    try:
+        with engine.begin() as conn:
+            for index, stmt in enumerate(statements, start=1):
+                failed_at = index
+                result = conn.execute(text(stmt))
+                last_rowcount = result.rowcount
+                if result.rowcount > 0:
+                    total_affected += result.rowcount
+    except Exception as exc:
+        detail = redact_exception(exc)
+        if failed_at == 0:
+            return f"Could not start transaction; nothing was executed.\n\n{detail}"
+        return (
+            f"Failed at statement {failed_at} of {len(statements)}; "
+            f"the whole transaction was rolled back.\n\n{detail}"
+        )
 
-    if affected >= 0:
-        return f"Executed successfully. {affected} row(s) affected."
-    return "Executed successfully."
+    if len(statements) == 1:
+        if last_rowcount >= 0:
+            return f"Executed successfully. {last_rowcount} row(s) affected."
+        return "Executed successfully."
+    return (
+        f"Executed successfully. {len(statements)} statement(s) run, "
+        f"{total_affected} row(s) affected."
+    )
 
 
 # ---------------------------------------------------------------------------
