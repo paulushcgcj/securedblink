@@ -9,10 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.12.1] - 2026-12-17
 
-
-
-## [v0.12.1] - 2026-12-17
-
 ### Fixed
 - **Security**: Upgraded transitive `certifi` (2026.6.17 -> 2026.11.20) in the lockfile,
   resolving CVE-2026-144304 (critical) — the bundled emSign root CAs whose intermediate
