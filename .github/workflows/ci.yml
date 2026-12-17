@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+# Least privilege: jobs only check out code, use the uv cache, and run tests
+# locally -- no pushes, comments, or package publishing. Raises
+# actions/missing-workflow-permissions if widened; tighten further if new jobs
+# never need more than read access.
+permissions:
+  contents: read
+
 jobs:
   lint:
     name: Lint & type-check
