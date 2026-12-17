@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [v0.12.0] - 2026-12-17
+
 ### Added
 - **File-based SQL input**: `query`, `preview_mutation`, and `execute_mutation` accept
   `sql_file` (a UTF-8 path) instead of pasting huge migration scripts inline — exactly
@@ -182,7 +184,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - docs: rewrite README with stronger structure and copy
 - docs: use run.sh as the launcher in README, explain why
 
-[Unreleased]: https://github.com/paulushcgcj/securedblink/compare/v0.10.2...HEAD
+[Unreleased]: https://github.com/paulushcgcj/securedblink/compare/v0.12.0...HEAD
+[v0.12.0]: https://github.com/paulushcgcj/securedblink/compare/v0.11.0...v0.12.0
 [v0.10.2]: https://github.com/paulushcgcj/securedblink/compare/v0.10.1...v0.10.2
 [v0.10.1]: https://github.com/paulushcgcj/securedblink/compare/v0.10.0...v0.10.1
 [v0.10.0]: https://github.com/paulushcgcj/securedblink/compare/v0.9.0...v0.10.0
