@@ -38,7 +38,7 @@
 
 `securedblink` is a local MCP server that sits between your agent and your databases. You declare connections as `DB_<NAME>` environment variables — the suffix becomes the connection name exposed to the agent. The server classifies every statement: `SELECT`, `EXPLAIN`, `SHOW`/`DESCRIBE`, and safe `WITH` run through `query`; everything else (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`…) is forced through the gated path.
 
-Stack: **Python 3.12+**, **SQLAlchemy 2.0**, **MCP 1.x**, **structlog**, **keyring**. PostgreSQL and SQLite work out of the box; other dialects load via optional drivers.
+Stack: **Python 3.12+**, **SQLAlchemy 2.1**, **MCP 1.x**, **sqlparse**, **structlog**, **keyring**. PostgreSQL and SQLite work out of the box; other dialects load via optional drivers.
 
 **Who it's for:** engineers who want to let an agent explore schemas and run reads autonomously, but keep every write visible and reversible — ideal for analytics databases, staging environments, and local development.
 
@@ -47,7 +47,7 @@ Stack: **Python 3.12+**, **SQLAlchemy 2.0**, **MCP 1.x**, **structlog**, **keyri
 ## How it works
 
 <div align="center" style="overflow:hidden; border-radius:22px; line-height:0">
-  <img src="https://raw.githubusercontent.com/paulushcgcj/securedblink/HEAD/assets/readme/workflow.svg" width="100%" alt="How securedblink gates writes: reads run immediately, writes require preview, bound token, explicit human approval, and validated execution. Vault credentials stay on-host." style="display:block; border-radius:22px" />
+  <img src="https://raw.githubusercontent.com/paulushcgcj/securedblink/HEAD/assets/readme/queryflow.gif" width="100%" alt="Animated diagram: an agent's SELECT travels through securedblink — classifier, engine, driver — to the database and back as a capped row set. Writes take the token-gated lane instead." />
 </div>
 
 **Read lane — free.** `query` executes immediately and returns rows capped by `DB_MAX_ROWS` (default 500).
@@ -55,12 +55,16 @@ Stack: **Python 3.12+**, **SQLAlchemy 2.0**, **MCP 1.x**, **structlog**, **keyri
 **Write lane — gated.** The flow is deliberately visible:
 
 ```text
-1. Agent → preview_mutation(connection, sql)   → securedblink returns plan + one-time token
+1. Agent → preview_mutation(connection, sql | sql_file)  → securedblink returns plan + one-time token
 2. Agent shows preview and asks for confirmation
 3. Human approves in the MCP client
-4. Agent → execute_mutation(connection, sql, token) → securedblink validates token
+4. Agent → execute_mutation(connection, sql | sql_file, token) → securedblink validates token
 5. securedblink executes, consumes the token, returns the result
 ```
+
+<div align="center" style="overflow:hidden; border-radius:22px; line-height:0">
+  <img src="https://raw.githubusercontent.com/paulushcgcj/securedblink/HEAD/assets/readme/workflow.svg" width="100%" alt="How securedblink gates writes: reads run immediately; writes require preview, a bound one-time token, explicit human approval, and validated execution in one transaction. Vault credentials stay on-host." style="display:block; border-radius:22px" />
+</div>
 
 The token binds the **exact SQL string and connection name**, expires after **5 minutes**, and is **single-use**. A mismatched connection, altered SQL, expired token, or replay is rejected — even if the agent tries. For file-based scripts the bound text is re-read and compared at execution time, so editing the file after preview invalidates the run.
 
@@ -180,7 +184,8 @@ Keep connection values in your MCP client's environment block or in the vault. D
 |---|---|
 | `SELECT`, `EXPLAIN`, `SHOW`, `DESCRIBE`, safe `WITH` | Runs immediately through `query` |
 | `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, and other writes | Requires `preview_mutation` → human approval → `execute_mutation` |
-| Approval token | Binds the exact SQL and connection; 5-minute expiry; single-use |
+| Multi-statement scripts (`sql_file` or inline) | Split and classified per statement, strictest kind wins; a single write gates the whole script; executes in one transaction |
+| Approval token | Binds the exact SQL and connection; 5-minute expiry; single-use; file input is re-read and drift-checked at execute |
 | Credentials | Vault values stay in the system credential manager and never appear in tool responses or logs |
 
 ---
@@ -219,42 +224,44 @@ Any SQLAlchemy-compatible dialect works once its driver is installed. PostgreSQL
 
 ## Large scripts and bulk export
 
+<div align="center" style="overflow:hidden; border-radius:22px; line-height:0">
+  <img src="https://raw.githubusercontent.com/paulushcgcj/securedblink/HEAD/assets/readme/fileflows.svg" width="100%" alt="File lane: the agent passes sql_file by path; securedblink splits statements, classifies each, strictest kind wins; any write takes the gated lane in one transaction, all-reads scripts run and can stream an uncapped INSERT-statement export via output_file." style="display:block; border-radius:22px" />
+</div>
+
 Agents should not paste megabyte-scale migration files into tool-call text — large
 inline payloads break transport, and every re-paste risks whitespace drift that
 invalidates the confirmation token. Pass the script by path instead.
 
-**File input.** `query`, `preview_mutation`, and `execute_mutation` each accept an
-optional `sql_file` (UTF-8 path) in place of inline `sql` — exactly one of the two
-per call. Contents of a file are handled exactly as if the agent had supplied them
-inline: multi-statement scripts are split, classified per statement with the
-strictest kind winning, and a script containing any write takes the gated
-preview/confirm lane regardless of what its first statement is. A file passed to
-`execute_mutation` is re-read and must still match the previewed text.
-
-**One transaction.** A confirmed multi-statement script executes sequentially inside
-a single transaction. Any failing statement rolls the whole script back and the
-response names the failing position (for example, `Failed at statement 2 of 3`).
-
-**Bulk export.** `query` also accepts `output_file`:
+- **File input.** `query`, `preview_mutation`, and `execute_mutation` each accept an
+  optional `sql_file` (UTF-8 path) in place of inline `sql` — exactly one of the two
+  per call. Contents go through identical gates: multi-statement scripts are split,
+  classified per statement with the strictest kind winning, and any write in the
+  script forces the gated preview/confirm lane regardless of the first statement.
+- **Drift-checked.** A file passed to `execute_mutation` is re-read and must still
+  match the previewed text — edited after preview means refused.
+- **One transaction.** A confirmed script executes sequentially in a single
+  transaction; any failing statement rolls the whole thing back and the response
+  names the position (for example, `Failed at statement 2 of 3`).
+- **Bulk export.** `query` also accepts `output_file`:
 
 ```text
 query(connection_name, sql_file="dump.sql", output_file="/abs/path/out.sql")
+→ Console preview: first 500 of 12,480 row(s).
+→ Full 12,480 row(s) exported to /abs/path/out.sql
 ```
 
-The full, uncapped result set is streamed to the file as `INSERT` statements
-(server-side cursor; values rendered as generic SQL literals — `NULL`, `''`-escaped
-strings, ISO-quoted datetimes). The console response still shows the capped preview,
-the total row count, and the written path. The target table is derived from the
-final statement's `FROM` clause; pass `insert_table` when it cannot be derived.
-Existing files are overwritten silently and parent directories are created; a
-mid-write failure removes the partial file.
+The full result set streams to the file as replayable `INSERT` statements
+(server-side cursor; generic SQL literals — `NULL`, `''`-escaped strings,
+ISO-quoted datetimes). The target table is derived from the final statement's
+`FROM` clause; pass `insert_table` when it cannot be derived. Existing files are
+overwritten silently, parent directories are created, and a mid-write failure
+removes the partial file.
 
-**Security posture of file paths.** Unlike `vault_register_from_path`, which keeps
-its `SECUREDBLINK_ALLOWED_ROOTS` allow-list, the `sql_file` and `output_file`
-parameters run with the MCP server process's own filesystem privileges **by
-design**: the local MCP client is already a trusted peer that could read or write
-those paths directly. What file input does *not* bypass is any SQL gating —
-classification, preview, tokens, and human confirmation behave identically.
+- **Security posture.** Unlike `vault_register_from_path` (which keeps its
+  `SECUREDBLINK_ALLOWED_ROOTS` allow-list), `sql_file` and `output_file` run with
+  the MCP server process's own filesystem privileges **by design**: the local MCP
+  client is already a trusted peer. What file input does *not* bypass is any SQL
+  gating — classification, preview, tokens, and human confirmation behave identically.
 
 ---
 
