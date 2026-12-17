@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [v0.12.1] - 2026-12-17
 
+
+
+## [v0.12.1] - 2026-12-17
+
 ### Fixed
 - **Security**: Upgraded transitive `certifi` (2026.6.17 -> 2026.11.20) in the lockfile,
   resolving CVE-2026-144304 (critical) — the bundled emSign root CAs whose intermediate
@@ -195,7 +199,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - docs: rewrite README with stronger structure and copy
 - docs: use run.sh as the launcher in README, explain why
 
-[Unreleased]: https://github.com/paulushcgcj/securedblink/compare/v0.12.0...HEAD
+[Unreleased]: https://github.com/paulushcgcj/securedblink/compare/v0.12.1...HEAD
+[v0.12.1]: https://github.com/paulushcgcj/securedblink/compare/v0.12.0...v0.12.1
 [v0.12.0]: https://github.com/paulushcgcj/securedblink/compare/v0.11.0...v0.12.0
 [v0.10.2]: https://github.com/paulushcgcj/securedblink/compare/v0.10.1...v0.10.2
 [v0.10.1]: https://github.com/paulushcgcj/securedblink/compare/v0.10.0...v0.10.1
