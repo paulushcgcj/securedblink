@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+<title id="title">Anatomy of a read query in securedblink</title>
+<desc id="desc">The agent sends a query through MCP. Inside securedblink the request passes the classifier, the SQLAlchemy engine, and the driver before reaching the database; rows travel back along the return lane and the agent receives a capped table. Animated; the static frame shows the completed round trip.</desc>
+<style>
+  /* Base markup state = finished round trip (complete static fallback).
+     When motion is welcome, the loop below replays it from idle. */
+  .lit { opacity: 1; }
+  .pkt { opacity: 0; }
+  @media (prefers-reduced-motion: no-preference) {
+    #pkt-req    { animation: runReq 6s infinite both; }
+    #pkt-res    { animation: runRes 6s infinite both; }
+    #lit-classify { animation: lightA 6s infinite both; }
+    #lit-engine   { animation: lightB 6s infinite both; }
+    #lit-driver   { animation: lightC 6s infinite both; }
+    #lit-db       { animation: lightD 6s infinite both; }
+    #lit-rows     { animation: lightRows 6s infinite both; }
+  }
+  @keyframes lightA { 0%,9% { opacity: 0 } 13%,93% { opacity: 1 } 99%,100% { opacity: 0 } }
+  @keyframes lightB { 0%,18% { opacity: 0 } 22%,93% { opacity: 1 } 99%,100% { opacity: 0 } }
+  @keyframes lightC { 0%,27% { opacity: 0 } 31%,93% { opacity: 1 } 99%,100% { opacity: 0 } }
+  @keyframes lightD { 0%,38% { opacity: 0 } 42%,93% { opacity: 1 } 99%,100% { opacity: 0 } }
+  @keyframes runReq {
+    0%, 4%   { opacity: 0; transform: translateX(0); }
+    5%       { opacity: 1; }
+    11%      { transform: translateX(165px); }
+    14%      { transform: translateX(165px); opacity: 1; }
+    20%      { transform: translateX(325px); }
+    23%      { transform: translateX(325px); opacity: 1; }
+    29%      { transform: translateX(485px); }
+    32%      { transform: translateX(485px); opacity: 1; }
+    41%      { transform: translateX(694px); opacity: 1; }
+    46%,100% { transform: translateX(694px); opacity: 0; }
+  }
+  @keyframes runRes {
+    0%, 45%  { opacity: 0; transform: translate(0, 0); }
+    46%,50%  { opacity: 1; transform: translate(0, 52px); }
+    76%      { opacity: 1; transform: translate(-852px, 52px); }
+    80%      { opacity: 1; transform: translate(-852px, 52px); }
+    86%      { opacity: 1; transform: translate(-874px, 6px); }
+    89%,100% { opacity: 0; transform: translate(-874px, 6px); }
+  }
+  @keyframes lightRows {
+    0%, 78%  { opacity: 0; }
+    84%,93%  { opacity: 1; }
+    99%,100% { opacity: 0; }
+  }
+</style>
+<defs>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+    <path d="M 24 0 H 0 V 24" fill="none" stroke="#1A222C" stroke-width="0.6" opacity="0.5"/>
+  </pattern>
+  <marker id="arrT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#5A6370"/></marker>
+  <marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#12B5A8"/></marker>
+</defs>
+
+<rect width="1200" height="420" rx="26" fill="#070B10"/>
+<rect x="1" y="1" width="1198" height="418" rx="25" fill="url(#grid)" opacity="0.6"/>
+
+<!-- header -->
+<g transform="translate(48 36)">
+  <rect width="176" height="28" rx="14" fill="#0F1D26" stroke="#12B5A8" stroke-width="1.4"/>
+  <text x="88" y="19" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="14" font-weight="700" fill="#12B5A8" letter-spacing="1">QUERY ROUND TRIP</text>
+  <text x="0" y="70" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="30" font-weight="900" fill="#E7EBEF">A read query, hop by hop.</text>
+  <text x="0" y="95" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="17" fill="#8A9199">request in through MCP · checked at every layer · rows back, capped for the console.</text>
+</g>
+
+<g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
+  <!-- agent -->
+  <g id="node-agent" transform="translate(56 180)">
+    <rect width="180" height="96" rx="14" fill="#12161C" stroke="#2A3846" stroke-width="1.5"/>
+    <text x="20" y="32" font-size="20" font-weight="700" fill="#E7EBEF">agent</text>
+    <text x="20" y="56" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#8A9199">query("SELECT …")</text>
+    <text x="20" y="80" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#5A6370">MCP client</text>
+  </g>
+
+  <!-- server panel -->
+  <g id="node-server" transform="translate(316 150)">
+    <rect width="520" height="168" rx="18" fill="#12161C" stroke="#2A3846" stroke-width="1.5"/>
+    <text x="20" y="34" font-size="20" font-weight="700" fill="#E7EBEF">securedblink</text>
+    <g transform="translate(20 58)">
+      <rect width="150" height="52" rx="10" fill="#0D1117" stroke="#2A3846" stroke-width="1.2"/>
+      <text x="75" y="31" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#8A9199">classify()</text>
+      <rect id="lit-classify" class="lit" x="-3" y="-3" width="156" height="58" rx="13" fill="none" stroke="#12B5A8" stroke-width="2"/>
+    </g>
+    <g transform="translate(180 58)">
+      <rect width="150" height="52" rx="10" fill="#0D1117" stroke="#2A3846" stroke-width="1.2"/>
+      <text x="75" y="31" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#8A9199">engine</text>
+      <rect id="lit-engine" class="lit" x="-3" y="-3" width="156" height="58" rx="13" fill="none" stroke="#12B5A8" stroke-width="2"/>
+    </g>
+    <g transform="translate(340 58)">
+      <rect width="150" height="52" rx="10" fill="#0D1117" stroke="#2A3846" stroke-width="1.2"/>
+      <text x="75" y="31" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#8A9199">driver</text>
+      <rect id="lit-driver" class="lit" x="-3" y="-3" width="156" height="58" rx="13" fill="none" stroke="#12B5A8" stroke-width="2"/>
+    </g>
+    <text x="20" y="146" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#5A6370">read-only? run now · any write? gated lane</text>
+  </g>
+
+  <!-- database: same card grammar as the other nodes -->
+  <g id="node-db" transform="translate(940 180)">
+    <rect width="160" height="96" rx="14" fill="#12161C" stroke="#2A3846" stroke-width="1.5"/>
+    <g transform="translate(20 26)" fill="none" stroke="#E7EBEF" stroke-width="1.4">
+      <ellipse cx="10" cy="4" rx="10" ry="3.6"/>
+      <path d="M 0 4 V 18 A 10 3.6 0 0 0 20 18 V 4"/>
+    </g>
+    <text x="48" y="40" font-size="18" font-weight="700" fill="#E7EBEF">database</text>
+    <text x="20" y="72" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#5A6370">rows ready</text>
+    <rect id="lit-db" class="lit" x="-3" y="-3" width="166" height="102" rx="17" fill="none" stroke="#12B5A8" stroke-width="2"/>
+  </g>
+
+  <!-- forward lane (request) -->
+  <g stroke="#5A6370" stroke-width="1.4" fill="none">
+    <path d="M 244 222 H 310" marker-end="url(#arrT)"/>
+    <path d="M 844 222 H 932" marker-end="url(#arrT)"/>
+  </g>
+  <text x="277" y="207" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#5A6370">request</text>
+  <text x="874" y="207" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#5A6370">SQL</text>
+
+  <!-- return lane (rows): routed clear of the panel, chip sits ON the line as an edge label -->
+  <path d="M 1020 284 V 336 H 146 V 288" stroke="#12B5A8" stroke-width="1.5" fill="none" opacity="0.7" marker-end="url(#arrR)"/>
+  <g transform="translate(48 319)">
+    <rect width="240" height="34" rx="8" fill="#070B10" stroke="#12B5A8" stroke-width="1.2"/>
+    <text x="120" y="22" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#12B5A8">rows back · capped ≤ 500</text>
+    <rect id="lit-rows" class="lit" x="-3" y="-3" width="246" height="40" rx="11" fill="none" stroke="#12B5A8" stroke-width="2"/>
+  </g>
+</g>
+
+<!-- packets -->
+<circle id="pkt-req" class="pkt" cx="246" cy="222" r="9" fill="#12B5A8"/>
+<circle id="pkt-res" class="pkt" cx="1020" cy="284" r="9" fill="#F5A524"/>
+
+<!-- footer strip -->
+<g transform="translate(48 372)">
+  <rect width="1104" height="34" rx="10" fill="#0F1D26" opacity="0.85"/>
+  <text x="18" y="22" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#8A9199">writes take the token-gated lane instead — preview, human approval, one transaction</text>
+</g>
+</svg>

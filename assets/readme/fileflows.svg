@@ -1,0 +1,101 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="560" viewBox="0 0 1200 560" role="img" aria-labelledby="title desc">
+<title id="title">securedblink file lane — SQL in by path, results out as SQL</title>
+<desc id="desc">The agent passes a .sql file instead of pasting text. securedblink splits statements, classifies each, and the strictest kind wins. Scripts with any write take the gated preview-approve lane and run in one transaction with full rollback. Read-only scripts run and can stream their uncapped result set to an output file of INSERT statements.</desc>
+<defs>
+  <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+    <path d="M 24 0 H 0 V 24" fill="none" stroke="#1A222C" stroke-width="0.6" opacity="0.5"/>
+  </pattern>
+  <marker id="arrT" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#12B5A8"/></marker>
+  <marker id="arrA" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#F5A524"/></marker>
+</defs>
+
+<rect width="1200" height="560" rx="26" fill="#070B10"/>
+<rect x="1" y="1" width="1198" height="558" rx="25" fill="url(#grid)" opacity="0.6"/>
+
+<!-- header band: title max x-extend ~ 48 + 34*0.62*44 = 972 < 1152 -->
+<g transform="translate(48 44)">
+  <rect width="126" height="30" rx="15" fill="#0F1D26" stroke="#12B5A8" stroke-width="1.4"/>
+  <text x="63" y="20" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="15" font-weight="700" fill="#12B5A8" letter-spacing="1">FILE LANE</text>
+  <text x="0" y="76" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="34" font-weight="900" fill="#E7EBEF">SQL in by path. Results out as SQL.</text>
+  <text x="0" y="104" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" fill="#8A9199">No megabyte pastes — the agent hands over a path, the gates apply to what it loads.</text>
+</g>
+
+<!-- left column: agent (x48 w196, y168 h300) -->
+<g transform="translate(48 168)">
+  <rect width="196" height="300" rx="18" fill="#12161C" stroke="#2A3846" stroke-width="1.5"/>
+  <text x="20" y="36" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#E7EBEF">Agent</text>
+  <text x="20" y="58" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" fill="#8A9199">MCP client</text>
+  <g transform="translate(20 74)">
+    <rect x="5" y="5" width="140" height="82" rx="10" fill="#1E2A37" opacity="0.7"/>
+    <rect width="140" height="82" rx="10" fill="#1E2A37" stroke="#12B5A8" stroke-width="1.4"/>
+    <text x="11" y="24" font-family="ui-monospace, Menlo, monospace" font-size="15" font-weight="700" fill="#12B5A8">migration.sql</text>
+    <text x="11" y="45" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#8A9199">CREATE TABLE …</text>
+    <text x="11" y="62" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#8A9199">INSERT … ×412</text>
+    <text x="11" y="77" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#5A6370">4.2 MB · 413</text>
+  </g>
+  <text x="20" y="188" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" fill="#8A9199">passes by path:</text>
+  <rect x="20" y="202" width="120" height="32" rx="8" fill="#0F1D26" stroke="#12B5A8" stroke-width="1.2"/>
+  <text x="80" y="223" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" font-weight="700" fill="#12B5A8">sql_file=</text>
+  <text x="20" y="266" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#5A6370">query · preview</text>
+  <text x="20" y="284" font-family="ui-monospace, Menlo, monospace" font-size="14" fill="#5A6370">execute</text>
+</g>
+
+<path d="M 252 318 H 288" stroke="#12B5A8" stroke-width="2" fill="none" marker-end="url(#arrT)"/>
+
+<!-- center column: server pipeline (x296 w280, y168 h300) -->
+<g transform="translate(296 168)">
+  <rect width="280" height="300" rx="18" fill="#12161C" stroke="#2A3846" stroke-width="1.5"/>
+  <text x="20" y="36" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="22" font-weight="700" fill="#E7EBEF">securedblink</text>
+  <text x="20" y="58" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="16" fill="#8A9199">file content = inline SQL</text>
+  <g transform="translate(20 72)" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="19" fill="#E7EBEF">
+    <circle cx="13" cy="17" r="13" fill="#1E2A37"/><text x="13" y="23" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" font-weight="700" fill="#12B5A8">1</text>
+    <text x="38" y="23">split statements</text>
+    <circle cx="13" cy="65" r="13" fill="#1E2A37"/><text x="13" y="71" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" font-weight="700" fill="#12B5A8">2</text>
+    <text x="38" y="71">classify each one</text>
+    <circle cx="13" cy="113" r="13" fill="#1E2A37"/><text x="13" y="119" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" font-weight="700" fill="#12B5A8">3</text>
+    <text x="38" y="119">strictest kind wins</text>
+    <circle cx="13" cy="161" r="13" fill="#1E2A37"/><text x="13" y="167" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="16" font-weight="700" fill="#12B5A8">4</text>
+    <text x="38" y="167">route the script</text>
+  </g>
+  <text x="20" y="266" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#5A6370">SELECT 1; DROP … → blocked</text>
+  <text x="20" y="286" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="15" fill="#5A6370">even as the 2nd statement</text>
+</g>
+
+<!-- branch arrows into right column -->
+<g fill="none" stroke-width="2">
+  <path d="M 584 235 H 618" stroke="#F5A524" marker-end="url(#arrA)"/>
+  <path d="M 584 400 H 618" stroke="#12B5A8" marker-end="url(#arrT)"/>
+</g>
+
+<!-- right column top: gated lane (x622 w530, y160 h150) -->
+<g transform="translate(622 160)">
+  <rect width="530" height="150" rx="18" fill="#12161C" stroke="#F5A524" stroke-width="1.6"/>
+  <text x="22" y="36" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="21" font-weight="700" fill="#F5A524">Any write? Gated lane.</text>
+  <text x="22" y="64" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="18" fill="#E7EBEF">preview → approval → execute_mutation</text>
+  <text x="22" y="90" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="17" fill="#8A9199">file edited after preview? refused</text>
+  <g transform="translate(22 104)">
+    <rect width="486" height="32" rx="8" fill="#0F1319" stroke="#E07B00" stroke-width="1.2"/>
+    <text x="12" y="21" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#F5A524">one transaction · fail at stmt k → rollback</text>
+  </g>
+</g>
+
+<!-- right column bottom: read + export (x622 w530, y318 h180, ends 498) -->
+<g transform="translate(622 318)">
+  <rect width="530" height="180" rx="18" fill="#12161C" stroke="#12B5A8" stroke-width="1.6"/>
+  <text x="22" y="34" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="21" font-weight="700" fill="#12B5A8">All reads? Run — and export.</text>
+  <text x="22" y="58" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif" font-size="17" fill="#8A9199">console capped · file gets every row, replayable</text>
+  <g transform="translate(22 70)">
+    <rect width="486" height="96" rx="8" fill="#0F1319" stroke="#12B5A8" stroke-width="1.2"/>
+    <text x="12" y="24" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#12B5A8">query(..., output_file="/srv/out.sql")</text>
+    <text x="12" y="48" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#8A9199">INSERT INTO t (id, name)</text>
+    <text x="12" y="70" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#8A9199">  VALUES (2, 'O''Brien'); …</text>
+    <text x="12" y="90" font-family="ui-monospace, Menlo, monospace" font-size="16" fill="#5A6370">uncapped · server-side streamed</text>
+  </g>
+</g>
+
+<!-- footer strip -->
+<g transform="translate(48 508)">
+  <rect width="1104" height="36" rx="10" fill="#0F1D26" opacity="0.85"/>
+  <text x="18" y="23" font-family="ui-monospace, Menlo, monospace" font-size="15" fill="#8A9199">paths run with the server's own privileges (trusted local client) — no SQL gate is bypassed</text>
+</g>
+</svg>
